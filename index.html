@@ -213,6 +213,7 @@ body.locked{cursor:progress}
 #tuning b{color:#c8d2dc;font-weight:600}
 /* two sliders to a stack, one above the other, each with its button and value */
 .stack{flex:none;display:flex;flex-direction:column;gap:2px}
+.stack[hidden]{display:none}
 .stack .vol{height:27px}
 .stack .ib{width:27px;height:27px;border-radius:5px}
 .stack .ib svg{width:16px;height:16px}
@@ -987,7 +988,7 @@ const LOCAL = { payload: null, cover: "", audio: null, stems: null,
 let SERVER = true;                      // decided in boot(), by probing /api/status
 /* the web version's number, shown in the highway's bottom-right corner when there is no server (the web version);
    the desktop Play Song does not show it */
-const APP_VERSION = "V2.0.2";
+const APP_VERSION = "V2.0.3";
 /* the web edition (play_song_web_build.py sets this true) leaves out what needs the desktop toolkit or that it does
    not carry: Simulated Tone, Record Gameplay, note detection */
 const WEB_EDITION = true;

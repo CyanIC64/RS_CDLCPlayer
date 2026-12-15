@@ -119,7 +119,11 @@ async function modelBytes(url, size, report, parts, sha256){
 
 async function session(bytes, wasmDir, report, only){
   ort.env.wasm.wasmPaths = wasmDir;
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4)) : 1;
+  /* one thread: with several, onnxruntime-web hangs here. Its helper threads are workers started by this worker,
+     and the browser cannot start them while this worker waits for them (tested 2026-12-15: a cross-origin isolated
+     page, onnxruntime-web 1.31.1, Chrome - 4 threads never get past creating the session, also in its proxy mode;
+     on the page itself they work). The desktop's page is isolated, so this had hung its processor path. */
+  ort.env.wasm.numThreads = 1;
   const tries = [];
   if (only) tries.push(only);                                       // a given engine (tests, a remembered choice)
   else { if (navigator.gpu) tries.push("webgpu"); tries.push("wasm"); }
