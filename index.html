@@ -799,15 +799,19 @@ body.recording #recPip{display:block}
   <div class="row"><span class="hint" id="calSaved" style="margin:0;border:0;padding:0">Not calibrated</span><button id="bCal" type="button" title="Strum hard, then mute the strings: sets your input level and the noise gate, as Rocksmith's calibration does">Calibrate</button></div>
   </div>
 
+  <div id="synModeSec">
   <h4>Note synth</h4>
   <div class="row"><label for="fSynMode" title="What plays the chart's notes when the note synth (N) is on. MIDI: a simple plucked voice, at once. Simulated Tone: the notes rendered as your guitar (fitted with Guitar Fit in the toolkit) through the song's own tones - a few seconds to render, then cached.">Synthesizer</label>
     <select id="fSynMode"><option value="0">MIDI</option><option value="1">Simulated Tone</option></select></div>
   <div class="hint" id="simMsg" hidden></div>
+  </div>
 
+  <div id="ndSec">
   <h4>Note detection (experimental)</h4>
   <div class="row"><label for="fND" title="Listens to your guitar (the Real Tone Cable, or any input) and checks each note of the chart as it passes: the light under the difficulty bars turns green for a note you played, red for one it did not hear. Runs a small note model (Spotify Basic Pitch) in this browser.">Detect played notes</label><input id="fND" type="checkbox"></div>
   <div class="row"><label for="fNDIn">Input</label><select id="fNDIn"><option value="">Default input</option></select></div>
   <div class="hint" id="ndMsg" hidden></div>
+  </div>
 
   <h4>Separated stems</h4>
   <div id="sepList"><div class="hint" style="margin:0;border:0;padding:0">None stored.</div></div>
@@ -837,9 +841,11 @@ body.recording #recPip{display:block}
   <div class="row"><label for="fAutoDelay" title="Draw the notes at the moment you hear them, taking off the output latency above. The note offset adds to it.">Compensate delay</label><input id="fAutoDelay" type="checkbox" checked></div>
   <h4>Render</h4>
   <div class="row"><button id="bRender" title="Make a video of the highway, with room for a guitar camera">Render 3D Highway</button></div>
+  <div id="recSec">
   <div class="row"><button id="bRec" title="Play along on camera: the song plays once from the start; your camera and your guitar (DI) are recorded, to be rendered into a video afterwards"><span class="recdot w"></span>Record Gameplay</button></div>
   <h4>Recorded sessions</h4>
   <div id="recList"></div>
+  </div>
   <div class="hint">Space play/pause · ←/→ 1 s · [ ] section · L loop · R restart · M mute · C metronome · N note synth · T tab view · O options · <b>,</b> <b>.</b> nudge ±1 ms</div>
 </div>
 
@@ -981,11 +987,19 @@ const LOCAL = { payload: null, cover: "", audio: null, stems: null,
 let SERVER = true;                      // decided in boot(), by probing /api/status
 /* the web version's number, shown in the highway's bottom-right corner when there is no server (the web version);
    the desktop Play Song does not show it */
-const APP_VERSION = "V2.0.0";
+const APP_VERSION = "V2.0.1";
+/* the web edition (play_song_web_build.py sets this true) leaves out what needs the desktop toolkit or that it does
+   not carry: Simulated Tone, Record Gameplay, note detection */
+const WEB_EDITION = true;
+function webEditionTrim(){
+  if (!WEB_EDITION) return;
+  for (const id of ["synModeSec", "ndSec", "recSec"]){ const el = document.getElementById(id); if (el) el.hidden = true; }
+  S.simTone = false;                                // MIDI only
+}
 function showVersion(){
   const v = document.getElementById("verTag");
   if (!v) return;
-  v.textContent = "Play Song " + APP_VERSION;
+  v.textContent = APP_VERSION;
   v.hidden = SERVER !== false || document.body.classList.contains("preview");
 }
 
@@ -4352,6 +4366,7 @@ async function boot(){
 async function bootSong(){
   busy("Starting…");
   await loadPrefs();
+  webEditionTrim();
   restChart(); resize(); startFrames();           // the empty highway is up straight away
 
   /* Is a Play Song server behind this page? If not, the page is on its own:
