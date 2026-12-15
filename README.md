@@ -160,6 +160,16 @@ changed. The only data the page stores is your settings, in your browser's `loca
 
 ---
 
+## License
+
+Play Song's own code is released under the [MIT License](LICENSE), copyright (c) 2026 CyanIC64. This covers
+this version and every earlier version published in this repository.
+
+The bundled third-party code listed above keeps its own licence: ww2ogg-ts under BSD-3-Clause, js-yaml under
+MIT.
+
+---
+
 ## Version
 
 **V1.4.10**, built on V1.4.9:
