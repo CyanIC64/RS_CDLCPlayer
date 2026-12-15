@@ -1,6 +1,8 @@
 // Tone extraction -- port of tones.py (definitions from the manifest JSON,
-// in-song switches from the arrangement XML).
+// in-song switches from the arrangement XML, or from the compiled chart's own
+// tone list when the package ships no XML).
 import { find, findAll, getAttr, textOf, parseArchiveXml } from "./xml.js";
+import { readSng } from "./sng.js";
 
 const NON_TONE = new Set(["vocals", "showlights", "jvocals"]);
 const tokens = (s) => new Set((s || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
@@ -44,10 +46,41 @@ function manifestToneData(jsonNames, files, arrName) {
         const v = attrs[k];
         if (typeof v === "string" && v) idName.set(i, v);
       });
-      return { definitions, idName, jsonStem: stemOf(name) };
+      // the arrangement starts on Tone_Base, which is not always Tone_A
+      const baseName = typeof attrs.Tone_Base === "string" ? attrs.Tone_Base.trim() : "";
+      return { definitions, idName, jsonStem: stemOf(name), baseName };
     }
   }
-  return { definitions: [], idName: new Map(), jsonStem: null };
+  return { definitions: [], idName: new Map(), jsonStem: null, baseName: "" };
+}
+
+/* Tone switches from the compiled chart itself.
+   Custom CDLC ships the chart only as an encrypted .sng, with no arrangement
+   XML for xmlToneChanges() to read - so a custom song showed no switches at
+   all. The chart carries them in its own `Tones` list: {Time, ToneId}, where
+   ToneId indexes Tone_A..Tone_D (the same ids the XML path resolves). */
+async function sngToneChanges(files, arrName, idName) {
+  const target = tokens(arrName);
+  if (!target.size) return [];
+  const pick = [...files.keys()]
+    .filter((n) => /\.sng$/i.test(n) && !/vocals/i.test(n))
+    .sort()
+    .find((n) => [...target].every((t) => tokens(stemOf(n)).has(t)));
+  if (!pick) return [];
+  let sng;
+  try {
+    sng = await readSng(files.get(pick), /macos|\/mac\//i.test(pick) ? "mac" : "pc");
+  } catch {
+    return [];
+  }
+  const changes = [];
+  for (const c of sng?.Tones || []) {
+    const tv = Number(c?.Time), id = Number(c?.ToneId);
+    const name = idName.get(id);
+    if (!name || !Number.isFinite(tv)) continue;
+    changes.push({ t: Math.round(tv * 1000) / 1000, name });
+  }
+  return changes;
 }
 
 function xmlToneChanges(files, name, idName) {
@@ -78,9 +111,9 @@ function xmlToneChanges(files, name, idName) {
   return { base, changes };
 }
 
-function extractOne(arrName, jsonNames, xmlNames, files) {
+async function extractOne(arrName, jsonNames, xmlNames, files) {
   if (NON_TONE.has((arrName || "").trim().toLowerCase())) return null;
-  const { definitions, idName, jsonStem } = manifestToneData(jsonNames, files, arrName);
+  const { definitions, idName, jsonStem, baseName } = manifestToneData(jsonNames, files, arrName);
   let xmlName = null;
   if (jsonStem) xmlName = xmlNames.find((n) => stemOf(n) === jsonStem) || null;
   if (!xmlName) {
@@ -104,6 +137,8 @@ function extractOne(arrName, jsonNames, xmlNames, files) {
   }
   let base = "", changes = [];
   if (xmlName) ({ base, changes } = xmlToneChanges(files, xmlName, idName));
+  if (!changes.length) changes = await sngToneChanges(files, arrName, idName);
+  if (!base && baseName) base = baseName;
   if (!base && idName.has(0)) base = idName.get(0);
   if (!base && !changes.length && !definitions.length) return null;
   const result = {};
@@ -113,13 +148,13 @@ function extractOne(arrName, jsonNames, xmlNames, files) {
   return result;
 }
 
-export function extractTonesForSong(files, arrNames) {
+export async function extractTonesForSong(files, arrNames) {
   const names = [...files.keys()].sort();
   const jsonNames = names.filter((n) => n.toLowerCase().endsWith(".json"));
   const xmlNames = names.filter((n) => n.toLowerCase().endsWith(".xml"));
   const out = new Map();
   for (const name of arrNames) {
-    const block = extractOne(name, jsonNames, xmlNames, files);
+    const block = await extractOne(name, jsonNames, xmlNames, files);
     if (block) out.set(name, block);
   }
   return out;

@@ -1,5 +1,4 @@
-// .feedpak / .sloppak (the same format under its earlier name) -> the payload
-// the page consumes, the same shape as an arrangement XML conversion.
+// .feedpak -> the same payload shape as a .psarc conversion.
 //
 // A feedpak is already converted: a zip with manifest.yaml, wire-format
 // arrangement JSONs, Ogg stems, a cover image and (usually) lyrics tokens.
@@ -7,6 +6,7 @@
 import yaml from "../vendor/js-yaml.mjs";
 import { Zip } from "./zip.js";
 import { lyricsFromTokens, lyricsProblem, tonesForPage } from "./convert.js";
+import { pathNames } from "./song.js";
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const utf8 = new TextDecoder("utf-8", { fatal: false });
@@ -116,20 +116,31 @@ async function packFrom(zip, m, name, onProgress) {
   for (const a of m.arrangements || []) {
     if (!a || !a.file) continue;
     const wire = JSON.parse(utf8.decode(await zip.read(a.file)));
+    /* a difficulty ladder made by feedpak_dd.py lives next to the arrangement
+       (lead.json -> lead.dd.json), so the arrangement stays in the pack format */
+    let ladder = wire.phrases || [];
+    const ddName = a.file.replace(/\.json$/i, "") + ".dd.json";
+    if (!ladder.length && zip.has(ddName)) {
+      try { ladder = JSON.parse(utf8.decode(await zip.read(ddName))).phrases || []; } catch { ladder = []; }
+    }
     if (!firstWire || (!(firstWire.beats || []).length && (wire.beats || []).length)) firstWire = wire;   // the beat grid and sections
     arrangements.push({
-      id: a.id, name: a.name || a.id,
+      id: a.id, name: a.name || a.id, _rep: wire.represent, _bonus: !!wire.bonusArr,
       tuning: a.tuning || [0, 0, 0, 0, 0, 0], capo: a.capo || 0,
       notes: wire.notes || [], chords: wire.chords || [],
       templates: wire.templates || [], anchors: wire.anchors || [],
       handshapes: wire.handshapes || [],
-      phrases: (wire.phrases || []).map((p) => ({
+      phrases: ladder.map((p) => ({
         start_time: p.start_time, end_time: p.end_time, max_difficulty: p.max_difficulty,
       })),
       tones: tonesForPage(wire.tones, m.title || ""),
     });
   }
   if (!arrangements.length) throw new Error("the feedpak has no arrangements");
+  /* Lead / Alt. Lead told apart: a pack converted from a game package can
+     call both "Lead", with the alternate flagged (represent 0) or not at all */
+  const shown = pathNames(arrangements.map((a) => ({ name: a.name, represent: a._rep, bonus: a._bonus })));
+  arrangements.forEach((a, i) => { a.name = shown[i]; delete a._rep; delete a._bonus; });
 
   let lyrics = { lines: [], source: m.lyrics_source || "" };
   if (m.lyrics && zip.has(m.lyrics)) {

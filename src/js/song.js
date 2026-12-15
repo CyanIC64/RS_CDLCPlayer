@@ -1,7 +1,8 @@
-// Arrangement XML -> wire JSON.
-// Port of song.py (parse_arrangement / load_song), keeping exactly the keys
-// the Play Song page consumes.
+// Arrangement XML -> wire JSON, and the two load_song paths.
+// Direct port of song.py (parse_arrangement / load_song / sng path), keeping
+// exactly the keys the Play Song page consumes.
 import { find, findAll, getAttr, textOf, parseArchiveXml } from "./xml.js";
+import { readSng, sngToArrangement } from "./sng.js";
 
 // ── wire format (song.py note_to_wire ... arrangement_to_wire) ───────────────
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -28,6 +29,10 @@ export function noteToWire(n) {
   if (n.right_hand !== undefined && n.right_hand !== -1) out.rh = n.right_hand;
   if (n.pick_direction !== undefined && n.pick_direction !== -1) out.pkd = n.pick_direction;
   if (n.ignore) out.ig = true;
+  /* the bend's curve, as the pack keeps it: [{t: seconds after the note starts, v: steps}] */
+  if (n.bend_values && n.bend_values.length) {
+    out.bnv = n.bend_values.map((b) => ({ t: r3(Math.max(0, b.t)), v: Math.round(b.v * 100) / 100 }));
+  }
   return out;
 }
 
@@ -53,6 +58,32 @@ export const chordTemplateToWire = (ct) => ({
   fingers: [...ct.fingers], frets: [...ct.frets],
 });
 
+/* Names that tell a song's paths apart (song.py path_names): a game package
+   calls every lead path "Lead" and marks the alternate with represent 0 and a
+   bonus one with bonusArr. The standard path keeps its name; the others
+   become "Alt. Lead" ("Alt. Lead 2", ...) and "Bonus Lead". A name that
+   already says alt or bonus is kept; without flags the first of two
+   same-named paths is the standard one. list: [{ name, represent, bonus, kind }] */
+export function pathNames(list) {
+  const kindOf = (e) => e.kind || (/bass/i.test(e.name) ? "Bass" : /rhythm/i.test(e.name) ? "Rhythm" : /lead|combo/i.test(e.name) ? "Lead" : null);
+  const out = list.map((e) => String(e.name || ""));
+  const groups = {};
+  list.forEach((e, i) => {
+    const k = kindOf(e);
+    if (!k || /alt|bonus/i.test(String(e.name || ""))) return;
+    (groups[k] = groups[k] || []).push(i);
+  });
+  const std = (e) => ((e.represent ?? 1) === 1 ? 0 : 1);
+  for (const [k, idx] of Object.entries(groups)) {
+    const bonus = idx.filter((i) => list[i].bonus);
+    const main = idx.filter((i) => !list[i].bonus).sort((a, b) => std(list[a]) - std(list[b]) || a - b);
+    const alts = main.slice(1);
+    alts.forEach((i, j) => { out[i] = alts.length === 1 ? "Alt. " + k : "Alt. " + k + " " + (j + 1); });
+    bonus.forEach((i, j) => { out[i] = bonus.length === 1 ? "Bonus " + k : "Bonus " + k + " " + (j + 1); });
+  }
+  return out;
+}
+
 export function arrangementToWire(arr) {
   const out = {
     name: arr.name, tuning: [...arr.tuning], capo: arr.capo,
@@ -72,7 +103,8 @@ export function arrangementToWire(arr) {
 }
 
 // ── XML attribute readers (song.py _float/_int/_bool) ───────────────────────
-const FALSE_LITERALS = new Set(["", "0", "false", "False", "FALSE"]);
+/* "-1": Rocksmith's own XML writes slap="-1" and pluck="-1" for "not used" */
+const FALSE_LITERALS = new Set(["", "0", "-1", "false", "False", "FALSE"]);
 const num = (el, attr, dflt = 0.0) => {
   const v = getAttr(el, attr);
   return v === null ? dflt : parseFloat(v);
@@ -103,7 +135,11 @@ const templateArp = (el) => {
 const chordHighDensity = (el) => ["highDensity", "highdensity", "HighDensity"].some((a) => bool(el, a));
 
 function parseNoteEl(n) {
+  /* the bend curve: <bendValues><bendValue time step/>, times on the song's clock */
+  const bvs = find(n, "bendValues"), t0 = num(n, "time");
+  const bendValues = bvs ? findAll(bvs, "bendValue").map((b) => ({ t: num(b, "time") - t0, v: num(b, "step") })) : [];
   return {
+    bend_values: bendValues,
     time: num(n, "time"), string: int(n, "string"), fret: int(n, "fret"),
     sustain: num(n, "sustain"),
     slide_to: int(n, "slideTo", -1), slide_unpitch_to: int(n, "slideUnpitchTo", -1),
@@ -463,4 +499,103 @@ function loadManifestMetadata(song, files) {
       if (song.title && song.artist) return;
     }
   }
+}
+
+// ── official-DLC path: SNG + manifest index (sng.load_song_from_extract) ────
+const SKIP = ["vocals", "jvocals", "showlights"];
+
+function manifestIndex(files) {
+  const idx = new Map();
+  const names = [...files.keys()].filter((n) => {
+    const l = n.toLowerCase();
+    return l.endsWith(".json") || l.endsWith(".hsan");
+  });
+  for (const name of names) {
+    let data;
+    try { data = JSON.parse(decodeText(files.get(name))); } catch { continue; }
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    const entries = data.Entries;
+    if (!entries || typeof entries !== "object" || Array.isArray(entries)) continue;
+    for (const v of Object.values(entries)) {
+      if (!v || typeof v !== "object") continue;
+      const attrs = v.Attributes;
+      if (!attrs || typeof attrs !== "object") continue;
+      const rawName = attrs.ArrangementName;
+      const an = typeof rawName === "string" ? rawName : "";
+      if (!an || ["Vocals", "JVocals", "ShowLights"].includes(an)) continue;
+      const keys = new Set();
+      const songKey = attrs.SongKey || "";
+      if (songKey) keys.add(`${songKey}_${an}`.toLowerCase());
+      if (Object.keys(entries).length === 1) keys.add(stem(name));
+      for (const k of keys) {
+        const prev = idx.get(k);
+        if (!prev || Object.keys(attrs).length >= Object.keys(prev).length) idx.set(k, attrs);
+      }
+    }
+  }
+  return idx;
+}
+
+function nameFromStem(s) {
+  const low = s.toLowerCase();
+  for (const [key, disp] of [["lead", "Lead"], ["rhythm", "Rhythm"], ["bass", "Bass"], ["combo", "Combo"]]) {
+    if (low.includes(key)) return disp;
+  }
+  return s;
+}
+
+export async function loadSongFromExtract(files) {
+  const song = {
+    title: "", artist: "", album: "", year: 0, song_length: 0.0,
+    beats: [], sections: [], arrangements: [],
+  };
+  const sngNames = [...files.keys()]
+    .filter((n) => n.toLowerCase().endsWith(".sng"))
+    .filter((n) => !SKIP.some((k) => stem(n).includes(k)))
+    .sort();
+  if (!sngNames.length) return song;
+
+  const manifests = manifestIndex(files);
+  const recs = new Map();
+  let metaAttrs = null;
+  const failed = [];
+  for (const name of sngNames) {
+    let rec;
+    const platform = name.toLowerCase().includes("/macos/") || name.toLowerCase().includes("/mac/") ? "mac" : "pc";
+    try { rec = await readSng(files.get(name), platform); }
+    catch (e) { console.warn(`[warn] failed to read ${name}: ${e.message}`); failed.push(`${name} (${e.message})`); continue; }
+    const attrs = manifests.get(stem(name)) || {};
+    const arrName = attrs.ArrangementName || nameFromStem(stem(name));
+    const arr = sngToArrangement(rec, arrName);
+    const ap = attrs.ArrangementProperties || {};
+    arr.path_lead = !!ap.pathLead; arr.path_rhythm = !!ap.pathRhythm; arr.path_bass = !!ap.pathBass;
+    arr.bonus_arr = !!ap.bonusArr;
+    arr.represent = parseInt(ap.represent || 0, 10) || 0;
+    song.arrangements.push(arr);
+    recs.set(arr, rec);
+    if (!metaAttrs && attrs.SongName) metaAttrs = attrs;
+  }
+  if (failed.length && !song.arrangements.length) {
+    throw new Error(`no arrangement SNG could be decoded (${failed.join(", ")})`);
+  }
+  const prio = { lead: 0, combo: 1, rhythm: 2, bass: 3 };
+  song.arrangements.sort((a, b) => (prio[a.name.toLowerCase()] ?? 99) - (prio[b.name.toLowerCase()] ?? 99));
+
+  if (song.arrangements.length) {
+    const timeline = recs.get(song.arrangements[0]);
+    const md = timeline.MetaData;
+    const attrs = metaAttrs || {};
+    song.song_length = parseFloat(attrs.SongLength || md.SongLength || 0) || 0;
+    song.title = attrs.SongName || "";
+    song.artist = attrs.ArtistName || "";
+    song.album = attrs.AlbumName || "";
+    song.year = parseInt(attrs.SongYear || 0, 10) || 0;
+    for (const b of timeline.Beats) {
+      song.beats.push({ time: b.Time, measure: b.Mask & 1 ? b.Measure : -1 });
+    }
+    for (const sec of timeline.Sections) {
+      song.sections.push({ name: sec.Name, number: sec.Number, time: sec.StartTime });
+    }
+  }
+  return song;
 }

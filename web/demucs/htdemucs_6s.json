@@ -1,0 +1,24 @@
+{
+ "model": "htdemucs_6s",
+ "sources": [
+  "drums",
+  "bass",
+  "other",
+  "vocals",
+  "guitar",
+  "piano"
+ ],
+ "samplerate": 44100,
+ "segment": 343980,
+ "frames": 336,
+ "nfft": 4096,
+ "hop": 1024,
+ "overlap": 0.25,
+ "bytes": 114560299,
+ "parts": [
+  "htdemucs_6s.onnx.part1",
+  "htdemucs_6s.onnx.part2",
+  "htdemucs_6s.onnx.part3"
+ ],
+ "sha256": "77ad0897cf81eb3c2e1b31b41996c9fada9b0a77d301de14be2763105096f646"
+}

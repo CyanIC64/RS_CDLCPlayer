@@ -7,20 +7,31 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const esbuild = require(process.env.ESBUILD || "esbuild");
 const here = path.dirname(fileURLToPath(import.meta.url));
-// V1.2.1's web/ scripts
-const out = process.argv[2] || path.join(here, "..", "deploy_ready", "V1.2.1", "web");
-const define = {};
+// the desktop Play Song's copy of the converter: served by play_song.py at /web/
+//   node build.mjs [OUT] [--web]    --web: the web edition's build, which refuses official songs
+const args = process.argv.slice(2);
+const web = args.includes("--web");
+const out = args.find((a) => !a.startsWith("--")) || path.join(here, "..", "play_song_assets");
+// desktop only: official songs are opened too (see js/convert.js); the web edition keeps refusing them
+const define = web ? { __WEB_EDITION__: "true" } : { __ALLOW_OFFICIAL__: "true" };
+// the web edition ships no game-archive code: psarc.js and js/sng.js (and the game keys in them) are replaced by
+// web_stubs/no_game_archives.js, which refuses
+const stub = path.join(here, "web_stubs", "no_game_archives.js");
+const plugins = web ? [{
+  name: "no-game-archives",
+  setup(b) { b.onResolve({ filter: /(^|[\\/])(psarc|sng)\.js$/ }, () => ({ path: stub })); },
+}] : [];
 fs.mkdirSync(out, { recursive: true });
 
 // 1. the in-page converter (fallback when a Worker cannot be started)
 await esbuild.build({ entryPoints: [path.join(here, "converter.entry.js")], bundle: true, format: "iife",
-                      outfile: path.join(out, "converter.js"), legalComments: "inline", logLevel: "warning", define });
+                      outfile: path.join(out, "converter.js"), legalComments: "inline", logLevel: "warning", define, plugins });
 
 // 2. the worker: converter + ww2ogg in one script, wrapped as a string so the page
 //    can start it from a Blob - a Worker cannot be loaded from a file:// URL.
 if (fs.existsSync(path.join(here, "worker.entry.js"))) {
   const r = await esbuild.build({ entryPoints: [path.join(here, "worker.entry.js")], bundle: true, format: "iife",
-                                  write: false, legalComments: "inline", logLevel: "warning", define });
+                                  write: false, legalComments: "inline", logLevel: "warning", define, plugins });
   const ww2ogg = fs.readFileSync(path.join(here, "vendor", "ww2ogg.bundle.js"), "utf8");
   const src = ww2ogg + "\n;\n" + r.outputFiles[0].text;
   fs.writeFileSync(path.join(out, "converter.worker.js"),

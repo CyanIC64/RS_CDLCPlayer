@@ -1,4 +1,26 @@
 (() => {
+  // web_stubs/no_game_archives.js
+  var refuse = () => {
+    throw new Error("this edition of Play Song does not open game archives (.psarc)");
+  };
+  var Psarc = class {
+    constructor() {
+      refuse();
+    }
+  };
+  async function decryptSng() {
+    refuse();
+  }
+  async function sngIsSigned() {
+    return false;
+  }
+  async function readSng() {
+    refuse();
+  }
+  function sngToArrangement() {
+    refuse();
+  }
+
   // js/xml.js
   function elementFromDom(el) {
     xmlStats.count = (xmlStats.count || 0) + 1;
@@ -135,6 +157,9 @@
     if (n.right_hand !== void 0 && n.right_hand !== -1) out.rh = n.right_hand;
     if (n.pick_direction !== void 0 && n.pick_direction !== -1) out.pkd = n.pick_direction;
     if (n.ignore) out.ig = true;
+    if (n.bend_values && n.bend_values.length) {
+      out.bnv = n.bend_values.map((b) => ({ t: r3(Math.max(0, b.t)), v: Math.round(b.v * 100) / 100 }));
+    }
     return out;
   }
   function chordNoteToWire(cn) {
@@ -162,6 +187,29 @@
     fingers: [...ct.fingers],
     frets: [...ct.frets]
   });
+  function pathNames(list) {
+    const kindOf = (e) => e.kind || (/bass/i.test(e.name) ? "Bass" : /rhythm/i.test(e.name) ? "Rhythm" : /lead|combo/i.test(e.name) ? "Lead" : null);
+    const out = list.map((e) => String(e.name || ""));
+    const groups = {};
+    list.forEach((e, i2) => {
+      const k = kindOf(e);
+      if (!k || /alt|bonus/i.test(String(e.name || ""))) return;
+      (groups[k] = groups[k] || []).push(i2);
+    });
+    const std = (e) => (e.represent ?? 1) === 1 ? 0 : 1;
+    for (const [k, idx] of Object.entries(groups)) {
+      const bonus = idx.filter((i2) => list[i2].bonus);
+      const main = idx.filter((i2) => !list[i2].bonus).sort((a, b) => std(list[a]) - std(list[b]) || a - b);
+      const alts = main.slice(1);
+      alts.forEach((i2, j) => {
+        out[i2] = alts.length === 1 ? "Alt. " + k : "Alt. " + k + " " + (j + 1);
+      });
+      bonus.forEach((i2, j) => {
+        out[i2] = bonus.length === 1 ? "Bonus " + k : "Bonus " + k + " " + (j + 1);
+      });
+    }
+    return out;
+  }
   function arrangementToWire(arr) {
     const out = {
       name: arr.name,
@@ -183,7 +231,7 @@
     if (arr.tones) out.tones = arr.tones;
     return out;
   }
-  var FALSE_LITERALS = /* @__PURE__ */ new Set(["", "0", "false", "False", "FALSE"]);
+  var FALSE_LITERALS = /* @__PURE__ */ new Set(["", "0", "-1", "false", "False", "FALSE"]);
   var num = (el, attr, dflt = 0) => {
     const v = getAttr(el, attr);
     return v === null ? dflt : parseFloat(v);
@@ -212,7 +260,10 @@
   };
   var chordHighDensity = (el) => ["highDensity", "highdensity", "HighDensity"].some((a) => bool(el, a));
   function parseNoteEl(n) {
+    const bvs = find(n, "bendValues"), t0 = num(n, "time");
+    const bendValues = bvs ? findAll(bvs, "bendValue").map((b) => ({ t: num(b, "time") - t0, v: num(b, "step") })) : [];
     return {
+      bend_values: bendValues,
       time: num(n, "time"),
       string: int(n, "string"),
       fret: int(n, "fret"),
@@ -262,11 +313,11 @@
     const tuning = [0, 0, 0, 0, 0, 0];
     const tunEl = find(root, "tuning");
     if (tunEl) {
-      for (let i2 = 0; i2 < 6; i2++) tuning[i2] = int(tunEl, `string${i2}`);
-      let i = 6;
-      while (getAttr(tunEl, `string${i}`) !== null) {
-        tuning.push(int(tunEl, `string${i}`));
-        i++;
+      for (let i3 = 0; i3 < 6; i3++) tuning[i3] = int(tunEl, `string${i3}`);
+      let i2 = 6;
+      while (getAttr(tunEl, `string${i2}`) !== null) {
+        tuning.push(int(tunEl, `string${i2}`));
+        i2++;
       }
     }
     let capo = 0;
@@ -287,8 +338,8 @@
           name,
           display_name: display,
           arpeggio: templateArp(ct),
-          fingers: Array.from({ length: width }, (_, i) => int(ct, `finger${i}`, -1)),
-          frets: Array.from({ length: width }, (_, i) => int(ct, `fret${i}`, -1))
+          fingers: Array.from({ length: width }, (_, i2) => int(ct, `finger${i2}`, -1)),
+          frets: Array.from({ length: width }, (_, i2) => int(ct, `fret${i2}`, -1))
         });
       }
     }
@@ -342,8 +393,8 @@
           }
         }
         if (chordNotes.length && (chPm || chMt || chFhm || chAcc)) {
-          for (let i = 0; i < chordNotes.length && i < cnElems.length; i++) {
-            const cn = chordNotes[i], el = cnElems[i];
+          for (let i2 = 0; i2 < chordNotes.length && i2 < cnElems.length; i2++) {
+            const cn = chordNotes[i2], el = cnElems[i2];
             if (chPm && getAttr(el, "palmMute") === null) cn.palm_mute = true;
             if (chMt && getAttr(el, "mute") === null) cn.mute = true;
             if (chFhm && getAttr(el, "fretHandMute") === null) cn.fret_hand_mute = true;
@@ -379,8 +430,8 @@
       for (const it of findAll(itersEl, "phraseIteration")) {
         const pid = int(it, "phraseId");
         if (pid >= plist.length) continue;
-        const i = upperBound(keys, int(plist[pid], "maxDifficulty"));
-        if (i) need.add(keys[i - 1]);
+        const i2 = upperBound(keys, int(plist[pid], "maxDifficulty"));
+        if (i2) need.add(keys[i2 - 1]);
       }
       if (need.size) {
         for (const k of [...allLevels.keys()]) if (!need.has(k)) allLevels.delete(k);
@@ -427,13 +478,13 @@
       for (const it of iterations) lastEvent = Math.max(lastEvent, num(it, "time"));
       const songEnd = lastEvent + 1;
       phrases = [];
-      for (let i = 0; i < iterations.length; i++) {
-        const it = iterations[i];
+      for (let i2 = 0; i2 < iterations.length; i2++) {
+        const it = iterations[i2];
         const pid = int(it, "phraseId");
         if (pid >= phraseList.length) continue;
         const maxDiff = int(phraseList[pid], "maxDifficulty");
         const tStart = num(it, "time");
-        const tEnd = i + 1 < iterations.length ? num(iterations[i + 1], "time") : songEnd;
+        const tEnd = i2 + 1 < iterations.length ? num(iterations[i2 + 1], "time") : songEnd;
         const slices = /* @__PURE__ */ new Map();
         for (const diff of [...parsed.keys()].sort((a2, b2) => a2 - b2)) {
           if (diff > maxDiff) continue;
@@ -488,8 +539,8 @@
   }
   var stem = (n) => {
     const b = n.slice(n.lastIndexOf("/") + 1);
-    const i = b.lastIndexOf(".");
-    return (i < 0 ? b : b.slice(0, i)).toLowerCase();
+    const i2 = b.lastIndexOf(".");
+    return (i2 < 0 ? b : b.slice(0, i2)).toLowerCase();
   };
   var decodeText = (b) => new TextDecoder("utf-8", { fatal: false }).decode(b);
   function hasArrangementXml(files) {
@@ -653,14 +704,120 @@
       }
     }
   }
+  var SKIP = ["vocals", "jvocals", "showlights"];
+  function manifestIndex(files) {
+    const idx = /* @__PURE__ */ new Map();
+    const names = [...files.keys()].filter((n) => {
+      const l = n.toLowerCase();
+      return l.endsWith(".json") || l.endsWith(".hsan");
+    });
+    for (const name of names) {
+      let data;
+      try {
+        data = JSON.parse(decodeText(files.get(name)));
+      } catch {
+        continue;
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+      const entries = data.Entries;
+      if (!entries || typeof entries !== "object" || Array.isArray(entries)) continue;
+      for (const v of Object.values(entries)) {
+        if (!v || typeof v !== "object") continue;
+        const attrs = v.Attributes;
+        if (!attrs || typeof attrs !== "object") continue;
+        const rawName = attrs.ArrangementName;
+        const an = typeof rawName === "string" ? rawName : "";
+        if (!an || ["Vocals", "JVocals", "ShowLights"].includes(an)) continue;
+        const keys = /* @__PURE__ */ new Set();
+        const songKey = attrs.SongKey || "";
+        if (songKey) keys.add(`${songKey}_${an}`.toLowerCase());
+        if (Object.keys(entries).length === 1) keys.add(stem(name));
+        for (const k of keys) {
+          const prev = idx.get(k);
+          if (!prev || Object.keys(attrs).length >= Object.keys(prev).length) idx.set(k, attrs);
+        }
+      }
+    }
+    return idx;
+  }
+  function nameFromStem(s) {
+    const low = s.toLowerCase();
+    for (const [key, disp] of [["lead", "Lead"], ["rhythm", "Rhythm"], ["bass", "Bass"], ["combo", "Combo"]]) {
+      if (low.includes(key)) return disp;
+    }
+    return s;
+  }
+  async function loadSongFromExtract(files) {
+    const song = {
+      title: "",
+      artist: "",
+      album: "",
+      year: 0,
+      song_length: 0,
+      beats: [],
+      sections: [],
+      arrangements: []
+    };
+    const sngNames = [...files.keys()].filter((n) => n.toLowerCase().endsWith(".sng")).filter((n) => !SKIP.some((k) => stem(n).includes(k))).sort();
+    if (!sngNames.length) return song;
+    const manifests = manifestIndex(files);
+    const recs = /* @__PURE__ */ new Map();
+    let metaAttrs = null;
+    const failed = [];
+    for (const name of sngNames) {
+      let rec;
+      const platform = name.toLowerCase().includes("/macos/") || name.toLowerCase().includes("/mac/") ? "mac" : "pc";
+      try {
+        rec = await readSng(files.get(name), platform);
+      } catch (e) {
+        console.warn(`[warn] failed to read ${name}: ${e.message}`);
+        failed.push(`${name} (${e.message})`);
+        continue;
+      }
+      const attrs = manifests.get(stem(name)) || {};
+      const arrName = attrs.ArrangementName || nameFromStem(stem(name));
+      const arr = sngToArrangement(rec, arrName);
+      const ap = attrs.ArrangementProperties || {};
+      arr.path_lead = !!ap.pathLead;
+      arr.path_rhythm = !!ap.pathRhythm;
+      arr.path_bass = !!ap.pathBass;
+      arr.bonus_arr = !!ap.bonusArr;
+      arr.represent = parseInt(ap.represent || 0, 10) || 0;
+      song.arrangements.push(arr);
+      recs.set(arr, rec);
+      if (!metaAttrs && attrs.SongName) metaAttrs = attrs;
+    }
+    if (failed.length && !song.arrangements.length) {
+      throw new Error(`no arrangement SNG could be decoded (${failed.join(", ")})`);
+    }
+    const prio = { lead: 0, combo: 1, rhythm: 2, bass: 3 };
+    song.arrangements.sort((a, b) => (prio[a.name.toLowerCase()] ?? 99) - (prio[b.name.toLowerCase()] ?? 99));
+    if (song.arrangements.length) {
+      const timeline = recs.get(song.arrangements[0]);
+      const md = timeline.MetaData;
+      const attrs = metaAttrs || {};
+      song.song_length = parseFloat(attrs.SongLength || md.SongLength || 0) || 0;
+      song.title = attrs.SongName || "";
+      song.artist = attrs.ArtistName || "";
+      song.album = attrs.AlbumName || "";
+      song.year = parseInt(attrs.SongYear || 0, 10) || 0;
+      for (const b of timeline.Beats) {
+        song.beats.push({ time: b.Time, measure: b.Mask & 1 ? b.Measure : -1 });
+      }
+      for (const sec of timeline.Sections) {
+        song.sections.push({ name: sec.Name, number: sec.Number, time: sec.StartTime });
+      }
+    }
+    return song;
+  }
 
   // js/tones.js
   var NON_TONE = /* @__PURE__ */ new Set(["vocals", "showlights", "jvocals"]);
   var tokens = (s) => new Set((s || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
   var stemOf = (n) => {
     const b = n.slice(n.lastIndexOf("/") + 1);
-    const i = b.lastIndexOf(".");
-    return (i < 0 ? b : b.slice(0, i)).toLowerCase();
+    const i2 = b.lastIndexOf(".");
+    return (i2 < 0 ? b : b.slice(0, i2)).toLowerCase();
   };
   var decodeText2 = (b) => new TextDecoder("utf-8", { fatal: false }).decode(b);
   function manifestToneData(jsonNames, files, arrName) {
@@ -695,14 +852,35 @@
           definitions.push(tone);
         }
         const idName = /* @__PURE__ */ new Map();
-        ["Tone_A", "Tone_B", "Tone_C", "Tone_D"].forEach((k, i) => {
+        ["Tone_A", "Tone_B", "Tone_C", "Tone_D"].forEach((k, i2) => {
           const v = attrs[k];
-          if (typeof v === "string" && v) idName.set(i, v);
+          if (typeof v === "string" && v) idName.set(i2, v);
         });
-        return { definitions, idName, jsonStem: stemOf(name) };
+        const baseName = typeof attrs.Tone_Base === "string" ? attrs.Tone_Base.trim() : "";
+        return { definitions, idName, jsonStem: stemOf(name), baseName };
       }
     }
-    return { definitions: [], idName: /* @__PURE__ */ new Map(), jsonStem: null };
+    return { definitions: [], idName: /* @__PURE__ */ new Map(), jsonStem: null, baseName: "" };
+  }
+  async function sngToneChanges(files, arrName, idName) {
+    const target = tokens(arrName);
+    if (!target.size) return [];
+    const pick = [...files.keys()].filter((n) => /\.sng$/i.test(n) && !/vocals/i.test(n)).sort().find((n) => [...target].every((t) => tokens(stemOf(n)).has(t)));
+    if (!pick) return [];
+    let sng;
+    try {
+      sng = await readSng(files.get(pick), /macos|\/mac\//i.test(pick) ? "mac" : "pc");
+    } catch {
+      return [];
+    }
+    const changes = [];
+    for (const c of sng?.Tones || []) {
+      const tv = Number(c?.Time), id = Number(c?.ToneId);
+      const name = idName.get(id);
+      if (!name || !Number.isFinite(tv)) continue;
+      changes.push({ t: Math.round(tv * 1e3) / 1e3, name });
+    }
+    return changes;
   }
   function xmlToneChanges(files, name, idName) {
     let root;
@@ -735,9 +913,9 @@
     }
     return { base, changes };
   }
-  function extractOne(arrName, jsonNames, xmlNames, files) {
+  async function extractOne(arrName, jsonNames, xmlNames, files) {
     if (NON_TONE.has((arrName || "").trim().toLowerCase())) return null;
-    const { definitions, idName, jsonStem } = manifestToneData(jsonNames, files, arrName);
+    const { definitions, idName, jsonStem, baseName } = manifestToneData(jsonNames, files, arrName);
     let xmlName = null;
     if (jsonStem) xmlName = xmlNames.find((n) => stemOf(n) === jsonStem) || null;
     if (!xmlName) {
@@ -761,6 +939,8 @@
     }
     let base = "", changes = [];
     if (xmlName) ({ base, changes } = xmlToneChanges(files, xmlName, idName));
+    if (!changes.length) changes = await sngToneChanges(files, arrName, idName);
+    if (!base && baseName) base = baseName;
     if (!base && idName.has(0)) base = idName.get(0);
     if (!base && !changes.length && !definitions.length) return null;
     const result = {};
@@ -769,13 +949,13 @@
     if (definitions.length) result.definitions = definitions;
     return result;
   }
-  function extractTonesForSong(files, arrNames) {
+  async function extractTonesForSong(files, arrNames) {
     const names = [...files.keys()].sort();
     const jsonNames = names.filter((n) => n.toLowerCase().endsWith(".json"));
     const xmlNames = names.filter((n) => n.toLowerCase().endsWith(".xml"));
     const out = /* @__PURE__ */ new Map();
     for (const name of arrNames) {
-      const block = extractOne(name, jsonNames, xmlNames, files);
+      const block = await extractOne(name, jsonNames, xmlNames, files);
       if (block) out.set(name, block);
     }
     return out;
@@ -783,14 +963,41 @@
 
   // js/convert.js
   var r32 = (v) => Math.round(v * 1e3) / 1e3;
+  var GAME_LYRIC_LEAD = 0.1;
   function arrId(name, used) {
     let base = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "arr";
-    let cand = base, i = 2;
-    while (used.has(cand)) cand = `${base}${i++}`;
+    let cand = base, i2 = 2;
+    while (used.has(cand)) cand = `${base}${i2++}`;
     used.add(cand);
     return cand;
   }
-  var GAME_LYRIC_LEAD = 0.1;
+  async function parseVocalsSng(bytes, platform) {
+    const body = await decryptSng(bytes, platform);
+    const headerSkip = 16;
+    if (body.length < headerSkip + 4) return [];
+    for (let i2 = 0; i2 < headerSkip; i2++) if (body[i2] !== 0) return [];
+    const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
+    const count = dv.getUint32(headerSkip, true);
+    if (!count || body.length < headerSkip + 4 + count * 60) return [];
+    const out = [];
+    let off = headerSkip + 4;
+    for (let i2 = 0; i2 < count; i2++) {
+      const time = dv.getFloat32(off, true);
+      const length = dv.getFloat32(off + 8, true);
+      const raw = body.subarray(off + 12, off + 60);
+      const z = raw.indexOf(0);
+      const cut = z >= 0 ? raw.subarray(0, z) : raw;
+      let lyric;
+      try {
+        lyric = new TextDecoder("utf-8", { fatal: true }).decode(cut);
+      } catch {
+        lyric = new TextDecoder("latin1").decode(cut);
+      }
+      out.push({ t: r32(time), d: r32(length), w: lyric });
+      off += 60;
+    }
+    return out;
+  }
   async function parseLyrics(files) {
     const names = [...files.keys()].sort();
     for (const n of names) {
@@ -808,6 +1015,15 @@
         w: v.attrs.lyric || ""
       }));
       if (toks.length) return { tokens: toks, source: "xml" };
+    }
+    for (const n of names) {
+      if (!n.toLowerCase().includes("vocals") || !n.toLowerCase().endsWith(".sng")) continue;
+      const platform = /\/macos\//i.test(n) || /\/mac\//i.test(n) ? "mac" : "pc";
+      try {
+        const toks = await parseVocalsSng(files.get(n), platform);
+        if (toks.length) return { tokens: toks, source: "sng" };
+      } catch {
+      }
     }
     return { tokens: [], source: "" };
   }
@@ -907,6 +1123,32 @@
     out.changes.sort((a, b) => a.t - b.t);
     return out;
   }
+  var ALLOW_OFFICIAL = typeof __ALLOW_OFFICIAL__ !== "undefined" && !!__ALLOW_OFFICIAL__;
+  var OFFICIAL_SONG = "this is an official song from the game's store. Play Song only opens custom songs (CDLC) and .feedpak files";
+  async function convertPsarc(bytes, { name = "song.psarc", onProgress = () => {
+  }, allowOfficial = ALLOW_OFFICIAL } = {}) {
+    onProgress("Opening the archive\u2026");
+    const psarc = new Psarc(bytes);
+    const names = await psarc.names();
+    const wanted = names.filter((n) => /\.(xml|sng|json|hsan)$/i.test(n));
+    const files = /* @__PURE__ */ new Map();
+    for (let i2 = 0; i2 < wanted.length; i2++) {
+      files.set(wanted[i2], await psarc.read(wanted[i2]));
+      if ((i2 & 7) === 0) onProgress(`Reading the chart\u2026 ${Math.round(i2 / wanted.length * 100)}%`);
+    }
+    const hasDds = names.some((n) => n.toLowerCase().endsWith(".dds"));
+    onProgress("Checking the song\u2026");
+    if (!allowOfficial && !names.some((n) => /toolkit\.version$/i.test(n))) {
+      const sngs = [...files.keys()].filter((n) => /\.sng$/i.test(n) && !/vocals/i.test(n));
+      for (const n of sngs.slice(0, 3)) {
+        if (await sngIsSigned(files.get(n), /macos|\/mac\//i.test(n) ? "mac" : "pc")) {
+          throw new Error(OFFICIAL_SONG);
+        }
+      }
+    }
+    const payload = await buildPayload(files, { name, hasCover: hasDds, onProgress });
+    return { payload, psarc, names, files };
+  }
   async function convertXmlSet(entries, { name = "song", onProgress = () => {
   } } = {}) {
     onProgress("Reading the XML\u2026");
@@ -914,8 +1156,8 @@
     for (const e of entries) {
       if (!/\.(xml|json)$/i.test(e.name)) continue;
       const base = e.name.split(/[\\/]/).join("/");
-      let key = base, i = 2;
-      while (files.has(key)) key = base.replace(/(\.[^.]+)$/, `_${i++}$1`);
+      let key = base, i2 = 2;
+      while (files.has(key)) key = base.replace(/(\.[^.]+)$/, `_${i2++}$1`);
       files.set(key, e.bytes instanceof Uint8Array ? e.bytes : new Uint8Array(e.bytes));
     }
     if (!files.size) throw new Error("no .xml file among the dropped files");
@@ -928,10 +1170,11 @@
   }
   async function buildPayload(files, { name, hasCover, onProgress }) {
     onProgress("Parsing the arrangements\u2026");
-    const song = loadSong(files, true);
+    const xmlMode = hasArrangementXml(files);
+    const song = xmlMode ? loadSong(files, true) : await loadSongFromExtract(files);
     if (!song.arrangements.length) throw new Error("no playable arrangements found");
     onProgress("Reading tones and lyrics\u2026");
-    const tonesByArr = extractTonesForSong(files, song.arrangements.map((a) => a.name));
+    const tonesByArr = await extractTonesForSong(files, song.arrangements.map((a) => a.name));
     const parsed = await parseLyrics(files), source = parsed.source;
     const tokens2 = parsed.tokens.map((tk) => ({ ...tk, t: r32(Math.max(0, (tk.t || 0) - GAME_LYRIC_LEAD)) }));
     let lines = lyricsFromTokens(tokens2);
@@ -950,8 +1193,14 @@
     const arrs = [];
     let first = true;
     const wires = [];
-    for (const arr of song.arrangements) {
-      const aid = arrId(arr.name, used);
+    const shown = pathNames(song.arrangements.map((a) => ({
+      name: a.name,
+      represent: a.represent,
+      bonus: !!a.bonus_arr,
+      kind: a.path_lead ? "Lead" : a.path_rhythm ? "Rhythm" : a.path_bass ? "Bass" : null
+    })));
+    for (const [ai, arr] of song.arrangements.entries()) {
+      const aid = arrId(shown[ai], used);
       arr.tones = tonesByArr.get(arr.name) || null;
       const wire = arrangementToWire(arr);
       if (first) {
@@ -962,7 +1211,7 @@
       wires.push({ arr, aid, wire });
       arrs.push({
         id: aid,
-        name: arr.name,
+        name: shown[ai],
         tuning: arr.tuning,
         capo: arr.capo,
         notes: wire.notes,
@@ -1120,33 +1369,33 @@
       }
     }
     if (foundLineNo < 0) foundLineNo = lineStarts.length - 1;
-    var result = "", i, line;
+    var result = "", i2, line;
     var lineNoLength = Math.min(mark.line + options.linesAfter, lineEnds.length).toString().length;
     var maxLineLength = options.maxLength - (options.indent + lineNoLength + 3);
-    for (i = 1; i <= options.linesBefore; i++) {
-      if (foundLineNo - i < 0) break;
+    for (i2 = 1; i2 <= options.linesBefore; i2++) {
+      if (foundLineNo - i2 < 0) break;
       line = getLine(
         mark.buffer,
-        lineStarts[foundLineNo - i],
-        lineEnds[foundLineNo - i],
-        mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo - i]),
+        lineStarts[foundLineNo - i2],
+        lineEnds[foundLineNo - i2],
+        mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo - i2]),
         maxLineLength
       );
-      result = common.repeat(" ", options.indent) + padStart((mark.line - i + 1).toString(), lineNoLength) + " | " + line.str + "\n" + result;
+      result = common.repeat(" ", options.indent) + padStart((mark.line - i2 + 1).toString(), lineNoLength) + " | " + line.str + "\n" + result;
     }
     line = getLine(mark.buffer, lineStarts[foundLineNo], lineEnds[foundLineNo], mark.position, maxLineLength);
     result += common.repeat(" ", options.indent) + padStart((mark.line + 1).toString(), lineNoLength) + " | " + line.str + "\n";
     result += common.repeat("-", options.indent + lineNoLength + 3 + line.pos) + "^\n";
-    for (i = 1; i <= options.linesAfter; i++) {
-      if (foundLineNo + i >= lineEnds.length) break;
+    for (i2 = 1; i2 <= options.linesAfter; i2++) {
+      if (foundLineNo + i2 >= lineEnds.length) break;
       line = getLine(
         mark.buffer,
-        lineStarts[foundLineNo + i],
-        lineEnds[foundLineNo + i],
-        mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo + i]),
+        lineStarts[foundLineNo + i2],
+        lineEnds[foundLineNo + i2],
+        mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo + i2]),
         maxLineLength
       );
-      result += common.repeat(" ", options.indent) + padStart((mark.line + i + 1).toString(), lineNoLength) + " | " + line.str + "\n";
+      result += common.repeat(" ", options.indent) + padStart((mark.line + i2 + 1).toString(), lineNoLength) + " | " + line.str + "\n";
     }
     return result.replace(/\n$/, "");
   }
@@ -3148,7 +3397,7 @@
   var STYLE_FOLDED = 4;
   var STYLE_DOUBLE = 5;
   function chooseScalarStyle(string, singleLineOnly, indentPerLevel, lineWidth, testAmbiguousType, quotingType, forceQuotes, inblock) {
-    var i;
+    var i2;
     var char = 0;
     var prevChar = null;
     var hasLineBreak = false;
@@ -3157,8 +3406,8 @@
     var previousLineBreak = -1;
     var plain = isPlainSafeFirst(codePointAt(string, 0)) && isPlainSafeLast(codePointAt(string, string.length - 1));
     if (singleLineOnly || forceQuotes) {
-      for (i = 0; i < string.length; char >= 65536 ? i += 2 : i++) {
-        char = codePointAt(string, i);
+      for (i2 = 0; i2 < string.length; char >= 65536 ? i2 += 2 : i2++) {
+        char = codePointAt(string, i2);
         if (!isPrintable(char)) {
           return STYLE_DOUBLE;
         }
@@ -3166,14 +3415,14 @@
         prevChar = char;
       }
     } else {
-      for (i = 0; i < string.length; char >= 65536 ? i += 2 : i++) {
-        char = codePointAt(string, i);
+      for (i2 = 0; i2 < string.length; char >= 65536 ? i2 += 2 : i2++) {
+        char = codePointAt(string, i2);
         if (char === CHAR_LINE_FEED) {
           hasLineBreak = true;
           if (shouldTrackWidth) {
             hasFoldableLine = hasFoldableLine || // Foldable line = too long, and not more-indented.
-            i - previousLineBreak - 1 > lineWidth && string[previousLineBreak + 1] !== " ";
-            previousLineBreak = i;
+            i2 - previousLineBreak - 1 > lineWidth && string[previousLineBreak + 1] !== " ";
+            previousLineBreak = i2;
           }
         } else if (!isPrintable(char)) {
           return STYLE_DOUBLE;
@@ -3181,7 +3430,7 @@
         plain = plain && isPlainSafe(char, prevChar, inblock);
         prevChar = char;
       }
-      hasFoldableLine = hasFoldableLine || shouldTrackWidth && (i - previousLineBreak - 1 > lineWidth && string[previousLineBreak + 1] !== " ");
+      hasFoldableLine = hasFoldableLine || shouldTrackWidth && (i2 - previousLineBreak - 1 > lineWidth && string[previousLineBreak + 1] !== " ");
     }
     if (!hasLineBreak && !hasFoldableLine) {
       if (plain && !forceQuotes && !testAmbiguousType(string)) {
@@ -3198,7 +3447,7 @@
     return quotingType === QUOTING_TYPE_DOUBLE ? STYLE_DOUBLE : STYLE_SINGLE;
   }
   function writeScalar(state, string, level, iskey, inblock) {
-    state.dump = function() {
+    state.dump = (function() {
       if (string.length === 0) {
         return state.quotingType === QUOTING_TYPE_DOUBLE ? '""' : "''";
       }
@@ -3236,7 +3485,7 @@
         default:
           throw new exception("impossible error: invalid scalar style");
       }
-    }();
+    })();
   }
   function blockHeader(string, indentPerLevel) {
     var indentIndicator = needIndentIndicator(string) ? String(indentPerLevel) : "";
@@ -3250,12 +3499,12 @@
   }
   function foldString(string, width) {
     var lineRe = /(\n+)([^\n]*)/g;
-    var result = function() {
+    var result = (function() {
       var nextLF = string.indexOf("\n");
       nextLF = nextLF !== -1 ? nextLF : string.length;
       lineRe.lastIndex = nextLF;
       return foldLine(string.slice(0, nextLF), width);
-    }();
+    })();
     var prevMoreIndented = string[0] === "\n" || string[0] === " ";
     var moreIndented;
     var match;
@@ -3294,12 +3543,12 @@
     var result = "";
     var char = 0;
     var escapeSeq;
-    for (var i = 0; i < string.length; char >= 65536 ? i += 2 : i++) {
-      char = codePointAt(string, i);
+    for (var i2 = 0; i2 < string.length; char >= 65536 ? i2 += 2 : i2++) {
+      char = codePointAt(string, i2);
       escapeSeq = ESCAPE_SEQUENCES[char];
       if (!escapeSeq && isPrintable(char)) {
-        result += string[i];
-        if (char >= 65536) result += string[i + 1];
+        result += string[i2];
+        if (char >= 65536) result += string[i2 + 1];
       } else {
         result += escapeSeq || encodeHex(char);
       }
@@ -3678,9 +3927,9 @@
     _readCentralDirectory() {
       const len = this.bytes.length;
       let eocd = -1;
-      for (let i = len - 22; i >= Math.max(0, len - 65557); i--) {
-        if (u32(this.dv, i) === SIG_EOCD) {
-          eocd = i;
+      for (let i2 = len - 22; i2 >= Math.max(0, len - 65557); i2--) {
+        if (u32(this.dv, i2) === SIG_EOCD) {
+          eocd = i2;
           break;
         }
       }
@@ -3688,7 +3937,7 @@
       const count = u16(this.dv, eocd + 10);
       const cdOffset = u32(this.dv, eocd + 16);
       let p = cdOffset;
-      for (let i = 0; i < count; i++) {
+      for (let i2 = 0; i2 < count; i2++) {
         if (u32(this.dv, p) !== SIG_CENTRAL) throw new Error("corrupt zip central directory");
         const method = u16(this.dv, p + 10);
         const compSize = u32(this.dv, p + 20);
@@ -3739,9 +3988,9 @@
       const txt = m[3].trim();
       if (txt) out.push({ t: r33(parseInt(m[1], 10) * 60 + parseFloat(m[2])), end: 0, text: txt, syl: [] });
     }
-    for (let i = 0; i < out.length; i++) {
-      const next = i + 1 < out.length ? out[i + 1].t : out[i].t + 4;
-      out[i].end = r33(Math.min(next, out[i].t + 8));
+    for (let i2 = 0; i2 < out.length; i2++) {
+      const next = i2 + 1 < out.length ? out[i2 + 1].t : out[i2].t + 4;
+      out[i2].end = r33(Math.min(next, out[i2].t + 8));
     }
     return out;
   }
@@ -3803,8 +4052,8 @@
         }
         const w = JSON.parse(text);
         const stem2 = k.split("/").pop().replace(/\.json$/i, "");
-        let id = stem2.toLowerCase().replace(/[^a-z0-9]+/g, "_") || "arr", i = 2;
-        while (used.has(id)) id = `${id}${i++}`;
+        let id = stem2.toLowerCase().replace(/[^a-z0-9]+/g, "_") || "arr", i2 = 2;
+        while (used.has(id)) id = `${id}${i2++}`;
         used.add(id);
         const fromFile = stem2.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
         const taken = (x) => m.arrangements.some((a) => a.name.toLowerCase() === String(x).toLowerCase());
@@ -3830,10 +4079,21 @@
     for (const a of m.arrangements || []) {
       if (!a || !a.file) continue;
       const wire = JSON.parse(utf82.decode(await zip.read(a.file)));
+      let ladder = wire.phrases || [];
+      const ddName = a.file.replace(/\.json$/i, "") + ".dd.json";
+      if (!ladder.length && zip.has(ddName)) {
+        try {
+          ladder = JSON.parse(utf82.decode(await zip.read(ddName))).phrases || [];
+        } catch {
+          ladder = [];
+        }
+      }
       if (!firstWire || !(firstWire.beats || []).length && (wire.beats || []).length) firstWire = wire;
       arrangements.push({
         id: a.id,
         name: a.name || a.id,
+        _rep: wire.represent,
+        _bonus: !!wire.bonusArr,
         tuning: a.tuning || [0, 0, 0, 0, 0, 0],
         capo: a.capo || 0,
         notes: wire.notes || [],
@@ -3841,7 +4101,7 @@
         templates: wire.templates || [],
         anchors: wire.anchors || [],
         handshapes: wire.handshapes || [],
-        phrases: (wire.phrases || []).map((p) => ({
+        phrases: ladder.map((p) => ({
           start_time: p.start_time,
           end_time: p.end_time,
           max_difficulty: p.max_difficulty
@@ -3850,6 +4110,12 @@
       });
     }
     if (!arrangements.length) throw new Error("the feedpak has no arrangements");
+    const shown = pathNames(arrangements.map((a) => ({ name: a.name, represent: a._rep, bonus: a._bonus })));
+    arrangements.forEach((a, i2) => {
+      a.name = shown[i2];
+      delete a._rep;
+      delete a._bonus;
+    });
     let lyrics = { lines: [], source: m.lyrics_source || "" };
     if (m.lyrics && zip.has(m.lyrics)) {
       const text = utf82.decode(await zip.read(m.lyrics));
@@ -3982,14 +4248,14 @@
     const a = rgb565(c0), b = rgb565(c1);
     pal.set([a[0], a[1], a[2], 255, b[0], b[1], b[2], 255], 0);
     if (c0 > c1) {
-      for (let i = 0; i < 3; i++) {
-        pal[8 + i] = Math.round((2 * a[i] + b[i]) / 3);
-        pal[12 + i] = Math.round((a[i] + 2 * b[i]) / 3);
+      for (let i2 = 0; i2 < 3; i2++) {
+        pal[8 + i2] = Math.round((2 * a[i2] + b[i2]) / 3);
+        pal[12 + i2] = Math.round((a[i2] + 2 * b[i2]) / 3);
       }
       pal[11] = 255;
       pal[15] = 255;
     } else {
-      for (let i = 0; i < 3; i++) pal[8 + i] = Math.round((a[i] + b[i]) / 2);
+      for (let i2 = 0; i2 < 3; i2++) pal[8 + i2] = Math.round((a[i2] + b[i2]) / 2);
       pal[11] = 255;
       pal[12] = pal[13] = pal[14] = 0;
       pal[15] = 0;
@@ -4001,20 +4267,20 @@
     table[0] = a0;
     table[1] = a1;
     if (a0 > a1) {
-      for (let i = 1; i < 7; i++) table[i + 1] = Math.round(((7 - i) * a0 + i * a1) / 7);
+      for (let i2 = 1; i2 < 7; i2++) table[i2 + 1] = Math.round(((7 - i2) * a0 + i2 * a1) / 7);
     } else {
-      for (let i = 1; i < 5; i++) table[i + 1] = Math.round(((5 - i) * a0 + i * a1) / 5);
+      for (let i2 = 1; i2 < 5; i2++) table[i2 + 1] = Math.round(((5 - i2) * a0 + i2 * a1) / 5);
       table[6] = 0;
       table[7] = 255;
     }
     const out = new Uint8Array(16);
     let bits = 0, nbits = 0, bi = p + 2;
-    for (let i = 0; i < 16; i++) {
+    for (let i2 = 0; i2 < 16; i2++) {
       while (nbits < 3) {
         bits |= data[bi++] << nbits;
         nbits += 8;
       }
-      out[i] = table[bits & 7];
+      out[i2] = table[bits & 7];
       bits >>= 3;
       nbits -= 3;
     }
@@ -4022,5 +4288,5 @@
   }
 
   // converter.entry.js
-  window.CDLC = { convertFeedpakFiles, convertXmlSet, convertFeedpak, decodeDds, clearXmlCache, xmlStats };
+  window.CDLC = { convertFeedpakFiles, convertPsarc, convertXmlSet, convertFeedpak, decodeDds, clearXmlCache, xmlStats };
 })();

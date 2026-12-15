@@ -46,20 +46,38 @@ There is no server, no upload and no account.
 
 ### Playing along
 - Arrangement picker (Lead / Rhythm / Bass / …) right in the control bar.
-- Song speed from 20 % to 100 % without changing pitch.
+- Song speed from 20 % to 100 % without changing pitch, slowed the way the game does it (a phase vocoder),
+  so a slow song stays clean. Changing the speed while playing crossfades instead of cutting out.
 - Difficulty bars across the top: each phrase's bar is as tall as its hardest level, with an orange
   line under the phrases still to come.
 - Loop the current section, or press, hold and drag on the difficulty bars to loop any stretch.
   Cyan pins mark where the loop starts and ends, already while you drag.
 - Metronome and a note synth that plays the chart's notes.
 - Tone changes marked on the seek bar, with the current tone shown in the corner.
-- Stem picker for packs that carry separated stems.
+- A stem mixer for packs that carry separated stems: one slider per stem.
+- **Separate stems** for a song that has none: Demucs (htdemucs_6s) splits it into drums, bass, other,
+  vocals, guitar and piano right in the browser, on the graphics card where it can. Nothing is uploaded;
+  the stems are kept in the browser for next time (Options › Separated stems).
+- **Detect played notes** (Options): listens to your guitar and lights each note of the chart green
+  when you played it, red when it was not heard. It runs a small note model (Spotify Basic Pitch) in the page.
 - Note-sync offset in 1 ms and 10 ms steps.
 - Render the highway to an MP4 video, with room left for a guitar camera (see V1.4).
 - Switching songs while one plays fades the old one out over a second, sound and picture together,
   before the new one loads. While a song is opening, the controls are locked so nothing is
   pressed by accident.
 - At the end of a song, playback goes back to the start and pauses, ready to play again.
+
+### Recording yourself
+- **Record Gameplay** (Options): play along on camera. The song plays once from the start while your
+  camera and your guitar's clean signal are recorded. A tuner and an input level meter come first;
+  the camera can be zoomed, straightened, mirrored and turned, and a green frame sets the starting framing
+  (drag its sides and corners to resize it).
+- **Background removal** (chroma key) for the camera picture: key colour, similarity, smoothness, spill
+  removal and edge shrink, with a choice of what goes behind you.
+- **Render** a take into a video with the highway: a large dialog with a preview, a seek bar and the
+  settings side by side. The camera can fade out where no notes are coming and back in before they do,
+  so there is no idle camera; missed notes can light red. The dialog remembers its settings.
+- Takes are kept in this browser's storage (see Privacy) and listed under Options › Render.
 
 ### Opening songs
 | What you drop | What happens |
@@ -76,6 +94,7 @@ A chart dropped without audio plays silently, with a notice.
 - A pack's stems are decoded two at a time and mixed as they finish: quick, without stalling the picture.
 - Sprite caches for noteheads and text, a render-scale option, and optional automatic resolution.
 - Settings are remembered in the browser (`localStorage`).
+- The tempo and the frame rate sit in the highway's top-left corner, the version in its bottom-right.
 
 ---
 
@@ -116,18 +135,25 @@ branch and folder to publish.
 ## Files
 
 ```
-index.html                  the whole player: highway, tab view, lyrics, audio, controls
+index.html                  the whole player: highway, tab view, lyrics, audio, controls, recording
 web/converter.worker.js     opens songs in a Web Worker (packs, arrangement JSON and XML)
 web/converter.js            the same for the page itself (used when a Worker cannot start)
 web/ww2ogg.bundle.js        audio converter (.wem to Ogg Vorbis) for the in-page converter
+web/notes/                  note detection: Spotify Basic Pitch (basic_pitch.onnx) and its worker
+web/demucs/                 stem separation: the Demucs worker, onnxruntime-web (also used by note
+                            detection) and the htdemucs_6s model in three parts (see below)
 ```
 
-The scripts in `web/` are V1.2.1's, unchanged. They are built from the sources in `src_v1.2.1/`
-(in the development tree) with esbuild:
+The converter scripts are built from the sources in `src/` with esbuild (see `src/README.md`):
 
 ```bash
-ESBUILD=/path/to/node_modules/esbuild node build.mjs
+ESBUILD=/path/to/node_modules/esbuild node build.mjs ../web --web
 ```
+
+The Demucs model is 114 MB, over GitHub's 100 MB file limit, so it is kept as three parts
+(`htdemucs_6s.onnx.part1` to `part3`). `htdemucs_6s.json` lists them with the whole model's size and
+SHA-256; the first separation downloads the parts, joins them, checks the checksum and keeps the whole
+model in the browser's storage, so later separations start at once.
 
 ---
 
@@ -142,7 +168,10 @@ monitor turned on its side) get their own layout; see V1.3 below.
 ## Privacy
 
 Songs are opened on your own computer. Nothing you drop is uploaded, and your files are never
-changed. The only data the page stores is your settings, in your browser's `localStorage`.
+changed. The page stores your settings in your browser's `localStorage`, and in the browser's own
+private file storage the takes you record (camera and guitar; Options › Render lists and deletes them),
+the stems it separates (Options › Separated stems) and the Demucs model once downloaded. The camera and the guitar input are used only while you record or detect notes, and
+only after the browser asks you.
 
 ---
 
@@ -150,6 +179,9 @@ changed. The only data the page stores is your settings, in your browser's `loca
 
 - Only the hardest difficulty level of a chart is shown.
 - Very long songs, or packs with many stems, can take several seconds to decode on slower computers.
+- Detect played notes and Record Gameplay need the page served over `http(s)` (GitHub Pages or any static
+  host). Opened straight from disk (`file://`), the browser may refuse the camera, the note model's worker
+  or the storage for takes.
 
 ---
 
@@ -157,6 +189,11 @@ changed. The only data the page stores is your settings, in your browser's `loca
 
 - ww2ogg-ts, a TypeScript port of ww2ogg by Adam Gashlin, under the BSD-3-Clause licence.
 - [js-yaml](https://github.com/nodeca/js-yaml) 4.1.0, under the MIT licence.
+- [onnxruntime-web](https://github.com/microsoft/onnxruntime), under the MIT licence.
+- [Demucs](https://github.com/facebookresearch/demucs)'s htdemucs_6s model, exported to ONNX, under the
+  MIT licence.
+- [Spotify Basic Pitch](https://github.com/spotify/basic-pitch)'s note model (`basic_pitch.onnx`),
+  under the Apache-2.0 licence.
 
 ---
 
@@ -165,12 +202,28 @@ changed. The only data the page stores is your settings, in your browser's `loca
 Play Song's own code is released under the [MIT License](LICENSE), copyright (c) 2026 CyanIC64. This covers
 this version and every earlier version published in this repository.
 
-The bundled third-party code listed above keeps its own licence: ww2ogg-ts under BSD-3-Clause, js-yaml under
-MIT.
+The bundled third-party code listed above keeps its own licence: ww2ogg-ts under BSD-3-Clause, js-yaml and
+onnxruntime-web and the Demucs model under MIT, the Basic Pitch model under Apache-2.0.
 
 ---
 
 ## Version
+
+**V2.0.0**, built on V1.4.10. A major update: the page is now the same one the desktop Play Song runs,
+with what needs the desktop app left out here.
+- **Record Gameplay:** play along on camera, with a tuner, an input meter, framing, and background removal
+  (chroma key); render the take into a video with the highway (see "Recording yourself").
+- **Render dialog:** larger, with a preview, a seek bar and the settings side by side; remembers its
+  settings; the camera fades out away from the notes; the controls are locked while it renders.
+- **Slowed playback:** stretched the way the game does it (a phase vocoder) - cleaner at low speeds.
+  A speed change crossfades instead of cutting out.
+- **Stems:** a mixer with a slider per stem, for packs that carry stems, and **Separate stems** for a song
+  without them: Demucs runs in the browser (the model is downloaded once, in three parts, then kept).
+- **Detect played notes:** an option that listens to your guitar and marks each chart note heard or missed.
+- **Highway:** the glow on the horizon glides with the hand position instead of jumping; the tempo and
+  frame rate moved to the top-left corner, and the version is shown in the bottom-right.
+- **Licence:** MIT (see License).
+- Formats are unchanged: packs, unpacked pack folders, arrangement JSON and XML; no game archives.
 
 **V1.4.10**, built on V1.4.9:
 - **Options:** the checkboxes have the same dark style as the render dialog's (a blue box with a

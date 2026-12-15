@@ -1,18 +1,19 @@
 // The converter, run in a Web Worker so the page keeps drawing while a song is
-// opened. Everything here is pure computation - unzip a pack, parse the chart,
-// repackage a project's .wem audio - none of it needs the page.
+// opened. Everything here is pure computation - unpack, decrypt, inflate, parse
+// the chart, repackage the game audio - none of it needs the page.
 //
 // Bundled by build.mjs together with vendor/ww2ogg.bundle.js (which sets
 // globalThis.WW2OGG) into web/converter.worker.js.
 //
-// Messages in:   { id, name, bytes }          a .feedpak / .sloppak; bytes: ArrayBuffer (transferred)
-//                { id, name, entries, jsonSet } a pack's own files (unpacked folder, arrangement JSON)
+// Messages in:   { id, name, bytes }          bytes: ArrayBuffer (transferred)
 // Messages out:  { id, stage }                 a progress line for the page
-//                { id, ok: true, result }      see openFeedpak / openJsonSet / openXmlSet
+//                { id, ok: true, result }      see openPsarc / openFeedpak
 //                { id, ok: false, error }
 //                { id, name, entries: [{name, bytes}] }   raw XML (+ .wem, .dds)
-import { convertXmlSet } from "./js/convert.js";
+import { convertPsarc, convertXmlSet } from "./js/convert.js";
 import { convertFeedpak, convertFeedpakFiles } from "./js/feedpak.js";
+/* the web edition (build.mjs --web) opens packs, folders and arrangement files only, as it has since V1.2 */
+const WEB_EDITION = typeof __WEB_EDITION__ !== "undefined" && !!__WEB_EDITION__;
 import { decodeDds } from "./js/cover.js";
 import { clearXmlCache } from "./js/xml.js";
 
@@ -43,6 +44,52 @@ async function coverFromDds(data) {
     } catch (e) { /* fall through to raw pixels */ }
   }
   return { width, height, rgba };
+}
+
+/* The cover art is the largest image in gfxassets/album_art/. A song with a
+   custom lyric font also ships that font as a .dds (assets/ui/lyrics/...),
+   larger than the art - picked by size alone, the font sheet became the cover. */
+const coverCandidates = (names) => {
+  const dds = names.filter((n) => /\.dds$/i.test(n));
+  const art = dds.filter((n) => /(^|\/)gfxassets\/album_art\//i.test(n));
+  return art.length ? art : dds.filter((n) => !/(^|\/)assets\/ui\//i.test(n) && !/lyric|font|glyph/i.test(n));
+};
+
+async function openPsarc(bytes, name, stage, transfer) {
+  stage("Reading the archive…");
+  const { payload, psarc, names } = await convertPsarc(bytes, { name, onProgress: stage });
+
+  /* cover art: album art ships as DDS at several sizes; take the largest */
+  let cover = null;
+  const dds = coverCandidates(names);
+  if (dds.length) {
+    let best = null;
+    for (const n of dds) {
+      const data = await psarc.read(n);
+      if (!best || data.length > best.length) best = data;
+    }
+    try {
+      cover = await coverFromDds(best);
+      if (cover.rgba) transfer.push(cover.rgba.buffer);
+    } catch (e) { cover = null; }
+  }
+
+  /* audio: the largest .wem is the song; the small one is a preview clip */
+  let ogg = null;
+  const wems = names.filter((n) => /\.wem$/i.test(n));
+  if (wems.length) {
+    let best = null;
+    for (const n of wems) {
+      const data = await psarc.read(n);
+      if (!best || data.length > best.length) best = data;
+    }
+    stage("Converting the audio…");
+    const o = convertWem(best);
+    ogg = o.buffer.byteLength === o.byteLength ? o.buffer : o.slice().buffer;
+    transfer.push(ogg);
+  }
+  clearXmlCache();
+  return { kind: "psarc", payload, cover, ogg };
 }
 
 /* Raw XML: the chart from the XML files; a .wem among the files is converted
@@ -89,7 +136,11 @@ self.onmessage = async (ev) => {
     const u8 = entries ? null : new Uint8Array(bytes);
     const result = entries && jsonSet ? await openJsonSet(entries, name, stage)
       : entries ? await openXmlSet(entries, name, stage, transfer)
-      : await openFeedpak(u8, name, stage);
+      : /\.(feedpak|sloppak)$/i.test(name)
+      ? await openFeedpak(u8, name, stage)
+      : WEB_EDITION
+      ? (() => { throw new Error("this edition of Play Song opens .feedpak and .sloppak packs, not game archives (.psarc)"); })()
+      : await openPsarc(u8, name, stage, transfer);
     /* The chart goes back as JSON text, not as an object: the page parses 2-3 MB
        of JSON in ~20 ms, but rebuilding the same object graph from a structured
        clone took ~90 ms on the page's thread - a visible hitch. */
