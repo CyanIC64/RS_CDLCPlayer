@@ -987,7 +987,7 @@ const LOCAL = { payload: null, cover: "", audio: null, stems: null,
 let SERVER = true;                      // decided in boot(), by probing /api/status
 /* the web version's number, shown in the highway's bottom-right corner when there is no server (the web version);
    the desktop Play Song does not show it */
-const APP_VERSION = "V2.0.1";
+const APP_VERSION = "V2.0.2";
 /* the web edition (play_song_web_build.py sets this true) leaves out what needs the desktop toolkit or that it does
    not carry: Simulated Tone, Record Gameplay, note detection */
 const WEB_EDITION = true;
@@ -2106,13 +2106,21 @@ async function sepByBrowser(gen, meta){
     w.onmessage = (e) => {
       const m = e.data;
       if (gen !== SEP.gen) return;
-      if (m.type === "progress"){ SEP.p = m.p; sepStatus(`Separating stems (${Math.floor(m.p*100)}%)`); }
+      if (m.type === "progress"){ SEP.p = m.p; sepStatus(`Separating stems (${Math.floor(m.p*100)}%)` + (SEP.fellBack ? " on the processor" : "")); }
+      else if (m.type === "fallback"){
+        /* this device's graphics card computes Demucs wrongly (the worker's self-check): the processor from now on */
+        SEP.fellBack = true;
+        try { localStorage.setItem("playsong.sepEp", "wasm"); } catch (e) {}
+        console.warn("stem separation: the graphics card gave wrong results (" + m.diffDb + " dB); using the processor");
+      }
       else if (m.type === "done") resolve(m);
       else if (m.type === "cancelled") reject(new Error("cancelled"));
       else if (m.type === "error") reject(new Error(m.message));
     };
     w.onerror = (e) => reject(new Error(e.message || "the separation worker failed to start"));
-    w.postMessage({ cmd:"run", left, right, meta, model:new URL(SEP_DIR + "htdemucs_6s.onnx", location.href).href, wasm:new URL(SEP_DIR, location.href).href },
+    let ep; try { ep = localStorage.getItem("playsong.sepEp") || undefined; } catch (e) {}
+    SEP.fellBack = ep === "wasm";
+    w.postMessage({ cmd:"run", left, right, meta, ep, model:new URL(SEP_DIR + "htdemucs_6s.onnx", location.href).href, wasm:new URL(SEP_DIR, location.href).href },
                   [left.buffer, right.buffer]);
   });
   w.terminate(); SEP.worker = null;

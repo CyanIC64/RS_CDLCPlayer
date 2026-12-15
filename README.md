@@ -192,6 +192,14 @@ onnxruntime-web and the Demucs model under MIT.
 
 ## Version
 
+**V2.0.2**, built on V2.0.1:
+- **Stem separation, broken stems on some phones:** some phones' graphics chips compute the Demucs
+  network wrongly, and the stems came out as loud noise. Each segment is now checked: its stems must add
+  up to the music in it. When the graphics card fails the check, the separation starts again on the
+  processor (slower, but right), and that device uses the processor from then on. Stems separated before
+  this version on such a phone are still noise: delete them under Options › Separated stems and
+  separate again.
+
 **V2.0.1**, built on V2.0.0: the web edition leaves out what needs the desktop toolkit or files it does
 not carry.
 - **Simulated Tone** is gone: the note synth plays its MIDI voice (V2.0.0 showed a notice about the

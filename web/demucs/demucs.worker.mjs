@@ -140,7 +140,8 @@ async function run(msg){
   const meta = msg.meta;                                            // {sources, segment, frames}
   const S = meta.sources.length, SEG = meta.segment, LE = meta.frames;
   const report = (p, text) => postMessage({ type:"progress", p, text });
-  const { s: sess, ep } = await session(await modelBytes(msg.model, meta.bytes, report, meta.parts, meta.sha256), msg.wasm, report, msg.ep);
+  const bytes = await modelBytes(msg.model, meta.bytes, report, meta.parts, meta.sha256);
+  let { s: sess, ep } = await session(bytes, msg.wasm, report, msg.ep);
   const L = msg.left.length;
   // standardise by the mono mix (demucs.api.Separator): mean, std with ddof=1
   let mean = 0; for (let i = 0; i < L; i++) mean += (msg.left[i] + msg.right[i]) * 0.5;
@@ -155,10 +156,17 @@ async function run(msg){
   for (let i = 0; i < SEG; i++) weight[i] = i < (SEG >> 1) ? i + 1 : SEG - i;
   let wmax = 0; for (const w of weight) wmax = Math.max(wmax, w);
   for (let i = 0; i < SEG; i++) weight[i] /= wmax;
-  const out = []; for (let k = 0; k < S * 2; k++) out.push(new Float32Array(L));
-  const wsum = new Float32Array(L);
+  let out = [], wsum = null;
+  const fresh = () => { out = []; for (let k = 0; k < S * 2; k++) out.push(new Float32Array(L)); wsum = new Float32Array(L); };
+  fresh();
   const offsets = []; for (let o = 0; o < L; o += stride) offsets.push(o);
 
+  /* The self-check: the stems of a segment add up to the music in it (measured here: -25 dB of difference on the
+     graphics card and on the processor alike). Some phones' graphics chips compute this network wrongly and give
+     loud noise; a segment whose stems are that far off (or not numbers at all) means the engine cannot be trusted:
+     on the graphics card the separation starts again on the processor, on the processor it stops with an error. */
+  const CHECK_DB = -12;
+  const sumC = [new Float64Array(SEG), new Float64Array(SEG)];
   const mag = new Float32Array(4 * HALF * LE), mix = new Float32Array(2 * SEG);
   for (let n = 0; n < offsets.length; n++){
     if (cancelled) return postMessage({ type:"cancelled" });
@@ -173,17 +181,36 @@ async function run(msg){
                                mix:new ort.Tensor("float32", mix, [1, 2, SEG]) });
     const sp = r.spec.data, wv = r.wave.data;                       // [1,S,4,HALF,LE], [1,S,2,SEG]
     const trim = (SEG - chunk) >> 1;
+    sumC[0].fill(0); sumC[1].fill(0);
     // inverse STFT per source and channel (real part at +0, imaginary part one HALF*LE block later)
     for (let s = 0; s < S; s++){
       for (let c = 0; c < 2; c++){
         const reOff = ((s * 4) + c * 2) * HALF * LE, imOff = reOff + HALF * LE;
         const y = ispec1Split(sp, reOff, imOff, LE, SEG);
-        const o = out[s * 2 + c];
+        const o = out[s * 2 + c], sc = sumC[c];
         for (let i = 0; i < chunk; i++){
-          const k = trim + i;
-          o[off + i] += weight[i] * (y[k] + wv[(s * 2 + c) * SEG + k]);
+          const k = trim + i, v = y[k] + wv[(s * 2 + c) * SEG + k];
+          o[off + i] += weight[i] * v;
+          sc[i] += v;
         }
       }
+    }
+    let eDiff = 0, eMix = 0;
+    for (let c = 0; c < 2; c++) for (let i = 0; i < chunk; i++){
+      const m = mix[c * SEG + trim + i], d = sumC[c][i] - m; eDiff += d * d; eMix += m * m;
+    }
+    const diffDb = 10 * Math.log10((eDiff + 1e-12) / (eMix + 1e-12));
+    if (!Number.isFinite(eDiff) || (eMix > 1e-3 * chunk && diffDb > CHECK_DB)){
+      if (r.spec.dispose) r.spec.dispose();
+      if (r.wave.dispose) r.wave.dispose();
+      if (ep === "wasm") throw new Error("Demucs gave wrong results on this device (stems " + (Number.isFinite(diffDb) ? diffDb.toFixed(0) + " dB" : "not numbers") + " off the music)");
+      postMessage({ type:"fallback", from:ep, diffDb:Number.isFinite(diffDb) ? diffDb : null });
+      report(0.02, "the graphics card gave wrong results: starting again on the processor");
+      try { await sess.release(); } catch (e) {}
+      ({ s: sess, ep } = await session(bytes, msg.wasm, report, "wasm"));
+      fresh();
+      n = -1;
+      continue;
     }
     for (let i = 0; i < chunk; i++) wsum[off + i] += weight[i];
     if (r.spec.dispose) r.spec.dispose();
